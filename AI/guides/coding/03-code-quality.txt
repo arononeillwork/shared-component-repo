@@ -1,0 +1,164 @@
+*** Code Quality & Standards Guide ***
+
+## TypeScript Best Practices
+
+### Type Management
+- Place all types and interfaces in the model file for the associated feature
+- Always specify return types for functions
+- Prefer explicit typing over 'any'. Try not use any unless absolutely needed, and do not use keyword 'as'
+- Use readonly for properties that shouldn't be mutated, or records where possible
+- Prefer type aliases over interface unless you specifically extend them
+- Use Zod schemas as the source of truth and derive types from them automatically
+
+### Type Organization
+- Keep types at the bottom of the file, the component should be the first thing you see, after imports
+- Use camelCase for variable and function names, PascalCase for classes, interfaces, and types
+
+## React Best Practices
+
+### Component Structure
+- Do not use `React.FC<>`, use inline if it's one prop, or create a type for the prop with more than one attribute
+- Place all helper functions at the bottom of each component file
+- Any functions that need to be exported because they are being used in multiple components should be stored in their own helper file, within the same folder
+- Use functions for simple utility modules, single instance, only use classes where necessary
+
+### React Syntax
+- Don't use `React.FC<>`, use inline if it's one prop, or create a type for the prop with more than one attribute
+
+Example:
+```typescript
+// ✅ Good - Single prop inline
+function Button({ label }: { label: string }) {
+  return <button>{label}</button>;
+}
+
+// ✅ Good - Multiple props with type
+type ButtonProps = {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+};
+
+function Button({ label, onClick, disabled }: ButtonProps) {
+  return <button onClick={onClick} disabled={disabled}>{label}</button>;
+}
+
+// ❌ Bad - Using React.FC
+const Button: React.FC<ButtonProps> = ({ label, onClick }) => {
+  return <button onClick={onClick}>{label}</button>;
+};
+```
+
+## Hook Guidelines
+
+### useForm
+- Use useForm when building forms that need:
+  - Built-in input tracking, validation, and submission handling
+  - Easy integration with native HTML inputs (<input>, <select>, etc.)
+  - Control over form state (isValid, errors, isDirty, etc.)
+  - High performance with minimal re-renders
+- ✅ Best for: Dynamic forms, CRUD operations, modals, or cases where controlled components would become verbose or slow
+- Use `register` for native inputs (`<input {...register('email')} />`)
+- Use `Controller` for custom or third-party components that don't expose standard input props
+
+### useEffect
+- Avoid unnecessary useEffect calls — they're often misused and lead to unintended side effects, re-renders, or stale state bugs
+- Prefer derived values or event-driven updates. Always add dependency arrays intentionally
+- Cleanup subscriptions, intervals, and listeners to prevent memory leaks
+- Ask: "Does this code need to run on every render or just on mount?"
+
+### useMemo
+- Use useMemo to memoize expensive calculations or derived values to avoid recalculating them unnecessarily on every render
+- Only use it when the calculation is performance-sensitive (e.g., filtering large arrays, formatting dates, computing derived props)
+- The value depends on changing inputs, but should only recompute when those inputs change
+- Avoid using useMemo for values that are cheap to compute, just to prevent re-renders, or without a proper dependency array
+
+### General Hook Rules
+- Avoid the overuse of hooks, to prevent any unnecessary renders
+- Only use useState where needed, avoid over-rendering
+
+## Styling
+
+### Material UI
+- Use Material UI for styling
+- Try not use styled components, but where needed, use them and place them at the top of the files
+- Use responsive styling throughout the application
+
+### Tailwind CSS
+- Use Tailwind for styling
+- Use responsive styling throughout the application
+- Follow .prettierrc and tsconfig when styling
+
+## Code Style Guidelines
+
+### Control Flow
+- Use guard clauses where possible
+- Use the ternary operator (condition ? valueIfTrue : valueIfFalse) when comparing or toggling between two options only
+- Avoid nesting or chaining ternaries for multiple conditions — it reduces readability. For more than two options, use if/else or switch statements instead
+
+### Comments and Documentation
+- Document APIs with JSDoc comments
+- Use appropriate names for functions/attributes so comments are not required, but add them when necessary
+- Only use comments where absolutely needed, because the names of functions and variables should be clear
+- If a business rule is unclear, ask for clarification in the prompt or add a TODO comment with an assumption
+
+### Code Organization
+- Place all helper functions at the bottom of each component file
+- Any functions need to be exported because they are being used in multiple components, should be stored in their own helper file, within the same folder
+- Put functions outside of components and at the bottom of the file unless they are required inside a component
+
+### Formatting
+- Use the formatting styles in .prettierrc
+- Follow prettierrc and tsconfig when styling
+- Use camelCase for variable and function names, PascalCase for classes, interfaces, and types
+
+## Error Handling
+
+### Error Strategy
+- Use typed error classes (Define a base AppError and extend specific ones (ValidationError, AuthError, etc.) — makes error logging and response shaping easier)
+- Always catch and handle errors appropriately
+- Console log errors with contextual information
+- Capture more data when logging on the server side, but only when errors happen
+
+Example:
+```typescript
+// Base error class
+class AppError extends Error {
+  constructor(
+    public message: string,
+    public statusCode: number,
+    public isOperational = true
+  ) {
+    super(message);
+    Object.setPrototypeOf(this, AppError.prototype);
+  }
+}
+
+// Specific error types
+class ValidationError extends AppError {
+  constructor(message: string) {
+    super(message, 400);
+  }
+}
+
+class AuthError extends AppError {
+  constructor(message: string) {
+    super(message, 401);
+  }
+}
+```
+
+## Performance Optimization
+
+### General Performance
+- Be mindful of API requests, use caching where appropriate
+- Avoid unnecessary re-renders in UI components, be considering about hooks, ensure each one is needed
+- Consider pagination for large data sets
+
+## Key Principles
+
+- Don't over engineer! Smartly abstract the logic we can to another vendor/tech noted in this
+- Go for less code for more maintainability, but don't sacrifice customizability at the same time
+- Use intention-revealing names for all components, functions, and variables
+- Let code be self-documenting through clear naming
+

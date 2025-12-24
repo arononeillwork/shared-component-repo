@@ -1,0 +1,164 @@
+*** Tech Stack & Implementation Guide ***
+
+## Client Stack
+
+### React (TypeScript)
+- Do not use Redux
+- Use Material UI for the React library, and make everything responsive
+- When presenting users with a form, use the useForm hook
+- Avoid the overuse of hooks, to prevent any unnecessary renders
+- Only use useState where needed, avoid over-rendering
+
+### Axios (API Requests)
+- Group related API routes under a common parent path to maintain a clean, RESTful, and organized structure
+- REST naming standard in routes ✅ `/api/orders`, ✅ `/api/users/:id`, ❌ `/api/createOrder`
+
+### Typed ApiResponse Structure
+```typescript
+export type ApiResponse<T> = {
+  success: boolean;
+  data?: T;
+  error?: string;
+};
+```
+
+### Centralized Axios Instance
+```typescript
+// src/lib/axiosInstance.ts
+
+import axios, { AxiosError, AxiosInstance } from 'axios';
+import { ApiResponse } from './apiTypes';
+import { toast } from 'react-toastify';
+
+const apiClient: AxiosInstance = axios.create({
+  baseURL: '/api', // or your full backend URL
+  timeout: 10000,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+});
+
+// Global response interceptor
+apiClient.interceptors.response.use(
+  (response) => {
+    const apiResponse = response.data as ApiResponse<unknown>;
+    if (apiResponse.success) {
+      return apiResponse.data;
+    } else {
+      toast.error(apiResponse.error || 'Unknown API error');
+      return Promise.reject(apiResponse.error || 'Unknown API error');
+    }
+  },
+  (error: AxiosError) => {
+    toast.error(error.message || 'Network error');
+    return Promise.reject(error.message || 'Network error');
+  }
+);
+
+export default apiClient;
+```
+
+### Sample API Usage
+```typescript
+import apiClient from '@/lib/axiosInstance';
+
+export async function getUserProfile() {
+  try {
+    const user = await apiClient.get<UserProfile>('/profile');
+    return user; // No need to check .success, .data manually
+  } catch (error) {
+    console.error('Failed to fetch user profile:', error);
+    throw error;
+  }
+}
+```
+
+## Server Stack
+
+### Next.js (TypeScript)
+- Lightweight Express Routes (Minimal APIs)
+- Use Express.js only if necessary (minimalist approach)
+
+### Sample Route Structure
+```javascript
+router.get('/', listWorksheetsHandler) // Sample API structure
+app.use('/api/worksheets', worksheetsRoutes) // Then in server.ts, mount the worksheets router
+```
+
+### Zod (Schema Validation)
+- Zod will be used for all schema validation — both client-side and server-side
+- Always define Zod schemas close to the feature they belong to (or in the model file)
+- Use refine/superRefine to validate form input and show errors with addIssue
+- Always validate/strong type user input
+- Use Zod schemas as the source of truth and derive types from them automatically
+
+### Prisma (ORM)
+- Store Prisma methods in their own repo, under /Services
+- Handles migrations out of the box
+
+## AWS Services
+
+### AWS CloudWatch
+- For monitoring
+- Wrap the logger with your own utility function
+
+### AWS Cognito
+- For authentication
+- First 50k users free
+
+### AWS SES (Email Service)
+- Use SendRawEmailCommand to send PDFs
+- Create a tiny utility function like `createMimeEmail(title, bodyText, pdfBuffer)` to make it easier (no manual raw building every time)
+- Implement a Mock SES sandbox for testing and POST to the AWS API to ensure this doesn't fail
+
+### AWS EventBridge
+- To schedule emails
+- With managed event archives
+
+## Third Party Services
+
+### Supabase
+- For authentication
+- Initialize SupabaseClient in `/shared/lib/apiClient.ts`
+
+### Additional Services
+- Use `/shared/lib/clientConfig.ts` for client-side configuration
+- Use `/shared/lib/serverConfig.ts` for server-side configuration
+- Store Supabase client in `/shared/lib/supabaseClient.ts`
+
+## Build and Deployment
+
+### Vite
+- For fast dev server and build
+
+### AWS Deployment Options
+- EC2 / Lambda / S3 depending on needs
+
+### GitHub Actions (CI/CD)
+- Should run tests and lint checks before allowing deployments
+- Block merges to main branch unless CI passes
+- Run linting (eslint) and formatting (prettier) checks
+
+## Libraries
+
+### Core Libraries
+- **winston-cloudwatch** - logging
+- **react-toastify** - toast notifications
+- **axios** - API requests
+- **zod** - schema validation
+- **react-hook-form** - form management
+
+### Library Management Rules
+- Do not bloat application with unnecessary packages/libraries
+- Ask if you are adding additional ones that are not mentioned here
+- Stay up to date automatically with packages/libraries
+
+## Environment Management
+
+### Environment Variables
+- Store tokens, secrets, and AWS configuration keys in environment variables
+- Define `.env.development` and `.env.production` files
+- Access all environment variables through a single `config.ts` file instead of calling `process.env.X` directly throughout the app
+- Separate configs for client/server (`clientConfig.ts` and `serverConfig.ts`)
+- No secrets in client-side code
+

@@ -1,0 +1,281 @@
+*** Testing Strategy & Guidelines ***
+
+## Testing Stack
+
+### Primary Tools
+- **Vitest** (unit and integration tests)
+- **Supertest** (API endpoint testing)
+- **@testing-library/react** (React component testing)
+- **MSW** (Mock Service Worker) for API mocking
+
+## Directory Structure
+
+### Test Organization
+- Place `__tests__` folders next to client/server directories within each feature
+- Create `testing/` folder for shared test utilities (builders, mocks, helpers)
+- Separate client tests (React) from server tests (Node.js) for optimal configuration
+
+### Example Test Structure
+```
+/features
+  /orders
+    ├── orderModel.ts
+    ├── client/
+    │   ├── __tests__/
+    │   │   ├── SiteUserForm.test.tsx
+    │   │   ├── useOrderForm.test.ts
+    │   │   ├── useOrderSubmission.test.ts
+    │   │   └── components/
+    │   │       ├── ProjectSelection.test.tsx
+    │   │       └── MaterialsManagement.test.tsx
+    │   └── SiteUserForm.tsx
+    ├── server/
+    │   ├── __tests__/
+    │   │   ├── orderService.test.ts
+    │   │   ├── orderHandler.test.ts
+    │   │   ├── orderRoutes.test.ts
+    │   │   └── inventory/
+    │   │       ├── inventoryService.test.ts
+    │   │       └── inventoryHandler.test.ts
+    │   └── orderService.ts
+    └── testing/
+        ├── orderBuilder.ts      # Builder pattern for test data
+        ├── orderMocks.ts        # Mock data and utilities
+        └── orderTestHelpers.ts  # Feature-specific test helpers
+```
+
+## Testing Approaches
+
+### Unit Tests
+- Test business logic in handlers/services
+- Use Builder pattern for test data creation (like existing OrderBuilder)
+- Mock external dependencies (AWS SDK, Supabase, etc.)
+- Focus on individual function/method behavior
+
+### Integration Tests
+- Test API endpoints with Supertest
+- Test complete workflows across service layers
+- Use real database for integration (test database)
+- Verify end-to-end functionality
+
+### Component Tests
+- Test React components with @testing-library/react
+- Focus on user interactions and rendered output
+- Mock API calls with MSW
+- Test custom hooks independently
+- Only test reusable or important components, no need to test everything
+
+## Testing Guidelines
+
+### When to Write Tests
+- Write integration tests for main business logic WHEN building the feature and requirements as comments
+- Always update test comments during development. Implement after feature has been implemented
+- Write unit tests for all business logic AFTER feature development is complete
+- Write integration tests for all API endpoints
+- Write component tests for complex UI interactions
+- If no tests are written immediately, add a comment with test prompt
+
+Example test comment:
+```typescript
+// TODO TEST: Test createOrder handles invalid input
+// PROMPT: Write unit test for createOrder that verifies it throws ValidationError when required fields are missing
+```
+
+### Test Data Strategy
+- Use Builder pattern for consistent test data creation
+- Create feature-specific builders (AlertBuilder, OrderBuilder, etc.)
+- Provide preset builders for common scenarios
+- Store mock data in dedicated mock files
+
+Example Builder Pattern:
+```typescript
+// testing/orderBuilder.ts
+export class OrderBuilder {
+  private order: Order = {
+    id: '123',
+    userId: 'user-1',
+    items: [],
+    total: 0,
+    status: 'pending',
+  };
+
+  withId(id: string): OrderBuilder {
+    this.order.id = id;
+    return this;
+  }
+
+  withUser(userId: string): OrderBuilder {
+    this.order.userId = userId;
+    return this;
+  }
+
+  withItems(items: OrderItem[]): OrderBuilder {
+    this.order.items = items;
+    return this;
+  }
+
+  build(): Order {
+    return { ...this.order };
+  }
+
+  // Preset builders
+  static pending(): Order {
+    return new OrderBuilder().build();
+  }
+
+  static completed(): Order {
+    return new OrderBuilder()
+      .withStatus('completed')
+      .build();
+  }
+}
+```
+
+### Mock Strategy
+- Mock external dependencies (AWS SDK, email services, etc.)
+- Use MSW for HTTP API mocking in client tests
+- Mock console methods to reduce test noise
+- Clear mocks between tests for isolation
+
+Example Mock:
+```typescript
+// testing/orderMocks.ts
+import { vi } from 'vitest';
+
+export const mockSesClient = {
+  send: vi.fn().mockResolvedValue({ MessageId: 'test-message-id' }),
+};
+
+export const mockSupabaseClient = {
+  from: vi.fn(() => ({
+    select: vi.fn().mockResolvedValue({ data: [], error: null }),
+    insert: vi.fn().mockResolvedValue({ data: null, error: null }),
+    update: vi.fn().mockResolvedValue({ data: null, error: null }),
+    delete: vi.fn().mockResolvedValue({ data: null, error: null }),
+  })),
+};
+```
+
+### Priority Testing
+- Test critical business logic first (email, auth, order processing, alerts, etc.)
+- Test error handling and edge cases
+- Implement more comprehensive tests when it is a feature that can be used across multiple apps
+- Test external service integrations (email, WhatsApp, etc.)
+
+## Sample Test Examples
+
+### Unit Test Example
+```typescript
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { createOrder } from './orderService';
+import { OrderBuilder } from '../testing/orderBuilder';
+
+describe('orderService', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  describe('createOrder', () => {
+    it('should create order successfully', async () => {
+      const orderData = OrderBuilder.pending();
+      const result = await createOrder(orderData);
+      
+      expect(result).toBeDefined();
+      expect(result.status).toBe('pending');
+    });
+
+    it('should throw ValidationError for invalid data', async () => {
+      const invalidData = OrderBuilder.pending().withId('');
+      
+      await expect(createOrder(invalidData)).rejects.toThrow(ValidationError);
+    });
+  });
+});
+```
+
+### Integration Test Example
+```typescript
+import request from 'supertest';
+import { describe, it, expect } from 'vitest';
+import app from '../../server';
+import { OrderBuilder } from '../testing/orderBuilder';
+
+describe('POST /api/orders', () => {
+  it('should create a new order', async () => {
+    const orderData = OrderBuilder.pending();
+    
+    const response = await request(app)
+      .post('/api/orders')
+      .send(orderData)
+      .expect(201);
+
+    expect(response.body.success).toBe(true);
+    expect(response.body.data).toHaveProperty('id');
+  });
+
+  it('should return 400 for invalid data', async () => {
+    const response = await request(app)
+      .post('/api/orders')
+      .send({ invalid: 'data' })
+      .expect(400);
+
+    expect(response.body.success).toBe(false);
+  });
+});
+```
+
+### Component Test Example
+```typescript
+import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { OrderForm } from './OrderForm';
+
+describe('OrderForm', () => {
+  it('should render form fields', () => {
+    render(<OrderForm onSubmit={vi.fn()} />);
+    
+    expect(screen.getByLabelText(/product/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/quantity/i)).toBeInTheDocument();
+  });
+
+  it('should call onSubmit with form data', async () => {
+    const mockSubmit = vi.fn();
+    render(<OrderForm onSubmit={mockSubmit} />);
+    
+    fireEvent.change(screen.getByLabelText(/product/i), {
+      target: { value: 'Test Product' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /submit/i }));
+    
+    expect(mockSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ product: 'Test Product' })
+    );
+  });
+});
+```
+
+## Special Testing Considerations
+
+### Email Testing
+- Implement a Mock SES sandbox and POST to the AWS API to ensure this doesn't fail
+- Use `SendRawEmailCommand` for PDF testing
+- Verify MIME encoding for attachments
+
+### AWS Service Testing
+- Mock AWS SDK clients (SES, S3, EventBridge, etc.)
+- Test error scenarios (rate limits, service unavailable, etc.)
+- Verify proper error handling and retries
+
+### Database Testing
+- Use a separate test database
+- Clean up data between tests
+- Use transactions where possible to rollback test data
+
+## Test Maintenance
+
+- Update tests when feature requirements change
+- Refactor tests when code is refactored
+- Keep test comments up-to-date
+- Remove obsolete tests
+- Maintain test builders as models evolve
+

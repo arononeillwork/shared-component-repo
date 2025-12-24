@@ -1,0 +1,48 @@
+*** React Component Guidelines ***
+
+** Component Syntax **
+
+- Use const arrow functions for React components, NOT function declarations
+  ✅ const MyComponent = () => { ... };
+  ❌ function MyComponent() { ... }
+
+- Do NOT add return types to React components - let TypeScript infer them
+  ✅ const MyComponent = () => { ... };
+  ❌ const MyComponent = (): ReactElement => { ... };
+  ❌ const MyComponent: React.FC = () => { ... };
+
+- Do NOT use React.FC<> or React.JSX.Element
+  ❌ const MyComponent: React.FC = () => { ... };
+  ❌ const MyComponent = (): React.JSX.Element => { ... };
+
+** Helper Functions **
+
+- Helper functions outside components should specify return types
+  ✅ function handleClick(): void { ... }
+  ✅ const calculateTotal = (): number => { ... }
+
+- Place helper functions at the bottom of component files
+- Export shared helper functions to separate files
+
+** Examples **
+
+Good React Component:
+```typescript
+const UserProfile = () => {
+  const [user, setUser] = useState<User | null>(null);
+  
+  return (
+    <div>{user?.name}</div>
+  );
+};
+
+export default UserProfile;
+```
+
+Good Helper Function:
+```typescript
+function handleSubmit(data: FormData): void {
+  console.log('Submitting:', data);
+}
+```
+

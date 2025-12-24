@@ -1,0 +1,404 @@
+*** Security & Performance Guide ***
+
+## Security Best Practices
+
+### Data Protection
+- Never expose sensitive information in client-side code
+- Store tokens, secrets, and AWS configuration keys in environment variables
+- Define `.env.development` and `.env.production` files
+- Access all environment variables through a single `config.ts` file instead of calling `process.env.X` directly throughout the app
+- Separate configs for client/server (`clientConfig.ts` and `serverConfig.ts`)
+- No secrets in client-side code
+
+### Environment Configuration
+
+#### Server Config Example
+```typescript
+// shared/lib/serverConfig.ts
+import dotenv from 'dotenv';
+
+dotenv.config();
+
+export const serverConfig = {
+  port: process.env.PORT || 3000,
+  nodeEnv: process.env.NODE_ENV || 'development',
+  
+  // Database
+  databaseUrl: process.env.DATABASE_URL!,
+  
+  // AWS
+  aws: {
+    region: process.env.AWS_REGION!,
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
+  },
+  
+  // Supabase
+  supabase: {
+    url: process.env.SUPABASE_URL!,
+    anonKey: process.env.SUPABASE_ANON_KEY!,
+    serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  },
+  
+  // Rate Limiting
+  rateLimit: {
+    windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10), // 15 minutes
+    max: parseInt(process.env.RATE_LIMIT_MAX || '100', 10),
+    authWindowMs: parseInt(process.env.AUTH_RATE_LIMIT_WINDOW_MS || '900000', 10),
+    authMax: parseInt(process.env.AUTH_RATE_LIMIT_MAX || '5', 10),
+  },
+} as const;
+
+// Validation
+const requiredEnvVars = [
+  'DATABASE_URL',
+  'AWS_REGION',
+  'AWS_ACCESS_KEY_ID',
+  'AWS_SECRET_ACCESS_KEY',
+  'SUPABASE_URL',
+  'SUPABASE_ANON_KEY',
+];
+
+for (const envVar of requiredEnvVars) {
+  if (!process.env[envVar]) {
+    throw new Error(`Missing required environment variable: ${envVar}`);
+  }
+}
+```
+
+#### Client Config Example
+```typescript
+// shared/lib/clientConfig.ts
+export const clientConfig = {
+  apiBaseUrl: import.meta.env.VITE_API_BASE_URL || '/api',
+  supabaseUrl: import.meta.env.VITE_SUPABASE_URL!,
+  supabaseAnonKey: import.meta.env.VITE_SUPABASE_ANON_KEY!,
+  environment: import.meta.env.MODE,
+} as const;
+
+// Validation
+if (!clientConfig.supabaseUrl || !clientConfig.supabaseAnonKey) {
+  throw new Error('Missing required Supabase configuration');
+}
+```
+
+### Rate Limiting
+- Use express-rate-limit for ensuring rate limiting
+- Create an abstracted solution that gets applied to all requests in the application
+- Store rate limiting details in hidden env variables
+- Create a `rateLimiter.ts` in `/middlewares` that exports presets
+
+#### Rate Limiter Implementation
+```typescript
+// middlewares/rateLimiter.ts
+import rateLimit from 'express-rate-limit';
+import { serverConfig } from '../shared/lib/serverConfig';
+
+// General API rate limiter
+export const generalLimiter = rateLimit({
+  windowMs: serverConfig.rateLimit.windowMs,
+  max: serverConfig.rateLimit.max,
+  message: 'Too many requests from this IP, please try again later.',
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// Stricter rate limiter for auth endpoints
+export const authLimiter = rateLimit({
+  windowMs: serverConfig.rateLimit.authWindowMs,
+  max: serverConfig.rateLimit.authMax,
+  message: 'Too many authentication attempts, please try again later.',
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true, // Don't count successful requests
+});
+
+// Custom rate limiter factory
+export const createRateLimiter = (windowMs: number, max: number, message?: string) => {
+  return rateLimit({
+    windowMs,
+    max,
+    message: message || 'Rate limit exceeded',
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+};
+```
+
+#### Usage in Routes
+```typescript
+// features/auth/server/authRoutes.ts
+import express from 'express';
+import { authLimiter } from '../../../middlewares/rateLimiter';
+import { loginHandler, signupHandler } from './authHandler';
+
+const router = express.Router();
+
+router.post('/login', authLimiter, loginHandler);
+router.post('/signup', authLimiter, signupHandler);
+
+export default router;
+```
+
+```typescript
+// server.ts
+import express from 'express';
+import { generalLimiter } from './middlewares/rateLimiter';
+import authRoutes from './features/auth/server/authRoutes';
+
+const app = express();
+
+// Apply general rate limiter to all routes
+app.use('/api', generalLimiter);
+
+// Mount feature routes
+app.use('/api/auth', authRoutes);
+
+export default app;
+```
+
+### Input Validation
+- Always validate user input with Zod schemas
+- Sanitize input to prevent injection attacks
+- Use refine/superRefine for complex validation rules
+- Never trust client-side validation alone
+
+### Authentication & Authorization
+- Use Supabase or AWS Cognito for authentication
+- Implement proper JWT validation
+- Create auth middleware for protected routes
+- Verify user permissions for sensitive operations
+
+## Performance Optimization
+
+### API Performance
+- Be mindful of API requests, use caching where appropriate
+- Implement pagination for large data sets
+- Use database indexes for frequently queried fields
+- Consider using Redis for caching frequently accessed data
+
+### React Performance
+- Avoid unnecessary re-renders in UI components
+- Be considering about hooks, ensure each one is needed
+- Use `useMemo` only for expensive calculations
+- Use `useCallback` for functions passed as props to prevent re-renders
+- Minimize `useState` usage to prevent unnecessary re-renders
+
+### Example: Pagination
+```typescript
+// GET /api/orders?page=1&limit=20
+router.get('/', async (req, res) => {
+  const page = parseInt(req.query.page as string) || 1;
+  const limit = parseInt(req.query.limit as string) || 20;
+  const offset = (page - 1) * limit;
+
+  const orders = await prisma.order.findMany({
+    skip: offset,
+    take: limit,
+    orderBy: { createdAt: 'desc' },
+  });
+
+  const total = await prisma.order.count();
+
+  res.json({
+    success: true,
+    data: orders,
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+    },
+  });
+});
+```
+
+### Caching Strategy
+```typescript
+// Example: Simple in-memory cache
+const cache = new Map<string, { data: any; timestamp: number }>();
+const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+
+export function getFromCache<T>(key: string): T | null {
+  const cached = cache.get(key);
+  if (!cached) return null;
+  
+  if (Date.now() - cached.timestamp > CACHE_TTL) {
+    cache.delete(key);
+    return null;
+  }
+  
+  return cached.data as T;
+}
+
+export function setCache<T>(key: string, data: T): void {
+  cache.set(key, { data, timestamp: Date.now() });
+}
+
+// Usage
+export async function getUsers(): Promise<User[]> {
+  const cacheKey = 'users:all';
+  const cached = getFromCache<User[]>(cacheKey);
+  
+  if (cached) {
+    return cached;
+  }
+  
+  const users = await prisma.user.findMany();
+  setCache(cacheKey, users);
+  
+  return users;
+}
+```
+
+## Error Handling & Logging
+
+### Error Classes
+Define a base AppError and extend specific ones (ValidationError, AuthError, etc.) — makes error logging and response shaping easier.
+
+```typescript
+// shared/helpers/errorHandling.ts
+export class AppError extends Error {
+  constructor(
+    public message: string,
+    public statusCode: number,
+    public isOperational = true
+  ) {
+    super(message);
+    Object.setPrototypeOf(this, AppError.prototype);
+    Error.captureStackTrace(this, this.constructor);
+  }
+}
+
+export class ValidationError extends AppError {
+  constructor(message: string, public errors?: Record<string, string[]>) {
+    super(message, 400);
+  }
+}
+
+export class AuthError extends AppError {
+  constructor(message: string) {
+    super(message, 401);
+  }
+}
+
+export class ForbiddenError extends AppError {
+  constructor(message: string) {
+    super(message, 403);
+  }
+}
+
+export class NotFoundError extends AppError {
+  constructor(message: string) {
+    super(message, 404);
+  }
+}
+
+export class ConflictError extends AppError {
+  constructor(message: string) {
+    super(message, 409);
+  }
+}
+
+export class InternalServerError extends AppError {
+  constructor(message: string) {
+    super(message, 500);
+  }
+}
+```
+
+### Error Middleware
+```typescript
+// middlewares/errorMiddleware.ts
+import { Request, Response, NextFunction } from 'express';
+import { AppError } from '../shared/helpers/errorHandling';
+
+export function errorHandler(
+  err: Error,
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  console.error('Error:', {
+    message: err.message,
+    stack: err.stack,
+    url: req.url,
+    method: req.method,
+    ip: req.ip,
+  });
+
+  if (err instanceof AppError) {
+    res.status(err.statusCode).json({
+      success: false,
+      error: err.message,
+      ...(err instanceof ValidationError && err.errors ? { errors: err.errors } : {}),
+    });
+    return;
+  }
+
+  // Unhandled errors
+  res.status(500).json({
+    success: false,
+    error: 'Internal server error',
+  });
+}
+```
+
+### Logging Best Practices
+- Always catch and handle errors appropriately
+- Console log errors with contextual information
+- Capture more data when logging on the server side, but only when errors happen
+- Use winston-cloudwatch for production logging
+- Log different levels: error, warn, info, debug
+
+```typescript
+// shared/lib/logger.ts
+import winston from 'winston';
+import WinstonCloudWatch from 'winston-cloudwatch';
+import { serverConfig } from './serverConfig';
+
+const logger = winston.createLogger({
+  level: serverConfig.nodeEnv === 'production' ? 'info' : 'debug',
+  format: winston.format.combine(
+    winston.format.timestamp(),
+    winston.format.json()
+  ),
+  transports: [
+    new winston.transports.Console({
+      format: winston.format.simple(),
+    }),
+  ],
+});
+
+// Add CloudWatch transport in production
+if (serverConfig.nodeEnv === 'production') {
+  logger.add(
+    new WinstonCloudWatch({
+      logGroupName: 'nomad-automations',
+      logStreamName: `${serverConfig.nodeEnv}-${new Date().toISOString().split('T')[0]}`,
+      awsRegion: serverConfig.aws.region,
+      awsAccessKeyId: serverConfig.aws.accessKeyId,
+      awsSecretKey: serverConfig.aws.secretAccessKey,
+    })
+  );
+}
+
+export default logger;
+```
+
+## Monitoring
+
+### CloudWatch Integration
+- Set up CloudWatch for application monitoring
+- Create custom metrics for critical operations
+- Set up alarms for error rates and performance issues
+- Monitor API response times
+
+## Key Security Principles
+
+- **Defense in Depth**: Multiple layers of security
+- **Least Privilege**: Only grant minimum necessary permissions
+- **Fail Securely**: Handle errors without exposing sensitive information
+- **Validate Input**: Never trust user input
+- **Secure by Default**: Security should be the default state
+

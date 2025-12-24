@@ -1,0 +1,175 @@
+*** Architecture & Feature Development Guide ***
+
+## Core Architecture Pattern
+
+### Vertical Slice Architecture
+- Organize code by feature rather than technical layers
+- Each feature is self-contained, with its own models, services, components, and handlers
+- Makes your application modular, testable, and easy to maintain
+- This pattern ensures each feature is focused and encapsulated, promoting clean, intention-revealing code
+- This hybrid approach fits naturally into clean vertical sliced architecture and scales well for growing codebases or teams
+
+### Command/Query Handler Pattern
+Within each slice, apply the Command/Query Handler pattern to separate responsibilities clearly:
+- Commands handle state-changing actions (e.g., CreateOrderCommand)
+- Queries retrieve data (e.g., GetOrdersQuery)
+- Handlers contain the business logic for each command or query
+
+## File Organization
+
+### General Rules
+- One main component per file (small concise ones are okay, like records)
+- Name files according to what they contain (e.g., `UserService.ts`, `GitHubClient.ts`), don't bloat namings
+- Keep file structure flat within feature directories
+
+### Feature Structure Examples
+
+For smaller components:
+```
+feature/orders/orderModel.ts
+feature/orders/ordersPage.tsx
+feature/orders/ordersHandler.ts
+feature/orders/ordersRoutes.ts
+```
+
+For larger components:
+```
+feature/orders/orderModel.ts
+features/orders/client/ordersPage.tsx
+features/orders/server/createOrderCommand.js
+features/orders/server/ordersHandler.ts
+features/orders/server/getOrdersQuery.ts
+feature/orders/server/ordersRoutes.ts
+```
+
+## Project Structure Template
+
+```
+/src
+│
+├── /components                        # Shared components that could be used in multiple features
+├── /features
+│   ├── /orders
+│   │   ├── orderModel.ts              # TypeScript types and interfaces for orders (shared across client & server)
+│   │   ├── client/
+│   │   │     ├── __tests__/           # Client-side tests (React components, hooks)
+│   │   │     │     ├── SiteUserForm.test.tsx
+│   │   │     │     ├── useOrderForm.test.ts
+│   │   │     │     ├── useOrderSubmission.test.ts
+│   │   │     │     └── components/
+│   │   │     │           ├── ProjectSelection.test.tsx
+│   │   │     │           └── MaterialsManagement.test.tsx
+│   │   │     ├── components/
+│   │   │     │     ├── ProjectSelection.tsx
+│   │   │     │     └── MaterialsManagement.tsx
+│   │   │     ├── hooks/
+│   │   │     │     ├── useOrderForm.ts
+│   │   │     │     └── useOrderSubmission.ts
+│   │   │     └── SiteUserForm.tsx
+│   │   ├── server/
+│   │   │     ├── __tests__/           # Server-side tests (APIs, services, handlers)
+│   │   │     │     ├── orderService.test.ts
+│   │   │     │     ├── orderHandler.test.ts
+│   │   │     │     ├── orderRoutes.test.ts
+│   │   │     │     └── inventory/
+│   │   │     │           ├── inventoryService.test.ts
+│   │   │     │           └── inventoryHandler.test.ts
+│   │   │     ├── order/
+│   │   │     │     ├── orderService.ts
+│   │   │     │     ├── orderHandler.ts        # Business logic handler
+│   │   │     │     ├── orderRoutes.ts         # API routes for orders
+│   │   │     │     ├── createOrderCommand.ts
+│   │   │     │     └── getOrdersQuery.ts      # Handles fetching orders if needed (shouldn't be needed as it's handled by abstracted update calls)
+│   │   │     └── inventory/
+│   │   │           ├── inventoryService.ts
+│   │   │           ├── inventoryHandler.ts    # Used to abstract logic from the service if that file gets too big
+│   │   │           └── inventoryRoutes.ts
+│   │   └── testing/                   # Shared test utilities for the feature
+│   │         ├── orderBuilder.ts      # Builder pattern for test data
+│   │         ├── orderMocks.ts        # Mock data and utilities
+│   │         └── orderTestHelpers.ts  # Feature-specific test helpers
+│   │
+│   ├── /auth
+│   │   ├── authModel.ts
+│   │   ├── client/
+│   │   │     ├── LoginPage.tsx
+│   │   │     └── SignupForm.tsx
+│   │   ├── server/
+│   │   │     ├── authService.ts
+│   │   │     ├── authHandler.ts (not needed in this case)
+│   │   │     └── authRoutes.ts
+│
+├── /shared
+│   ├── /components
+│   │   ├── AlertMessage.tsx 
+│   │   └── LoadingSpinner.tsx 
+│   ├── /features         # for future uses 
+│   ├── /helpers
+│   │   └── errorHandling.ts
+│   ├── /lib
+│   │   ├── apiClient.ts             # initiates SupabaseClient
+│   │   ├── clientConfig.ts
+│   │   ├── serverConfig.ts
+│   │   └── supabaseClient.ts
+│
+├── /tests
+│   ├── /unit
+│   │    ├── ordersHandler.test.ts
+│   │    └── authHandler.test.ts
+│   └── /integration
+│         ├── ordersApi.test.ts
+│         └── authApi.test.ts
+│
+├── .env
+├── server.ts
+├── package.json
+├── tsconfig.json
+└── supabaseClient.ts
+```
+
+## Design Patterns
+
+### Core Patterns
+- **Builder pattern** for creating reusable objects for testing
+- **Adapter pattern** to map payload objects to models
+- **Command/Handler pattern** for processing complex requests (usually just use a handler class)
+- **Prefer composition over inheritance**
+
+### Dependency Injection Principle
+- Always inject service dependencies (like AWS SDK clients, etc.) into handlers or services, instead of importing them directly
+- Create a service file where needed and store under services folder
+- Never instantiate external dependencies inside business logic
+
+## API Structure
+
+### REST Naming Standards
+Group related API routes under a common parent path to maintain a clean, RESTful, and organized structure.
+
+✅ Good Examples:
+- `/api/orders`
+- `/api/users/:id`
+- `/api/worksheets`
+
+❌ Bad Examples:
+- `/api/createOrder`
+- `/api/getUser`
+
+### Sample API Endpoint Structure
+```javascript
+// POST /api/worksheets - create worksheet
+router.post('/', createWorksheetHandler);
+
+// GET /api/worksheets - list all worksheets
+router.get('/', listWorksheetsHandler);
+
+// Then in server.ts, mount the worksheets router
+app.use('/api/worksheets', worksheetsRoutes);
+```
+
+## Key Principles
+
+- Don't over engineer! Smartly abstract the logic we can to another vendor/tech noted in this
+- Go for less code for more maintainability, but don't sacrifice customizability at the same time
+- Each feature should be self-contained and independently deployable
+- Use intention-revealing names for all components, functions, and variables
+
